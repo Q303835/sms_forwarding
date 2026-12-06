@@ -1,2 +1,6 @@
+/.pio/
+/.vscode/
+.DS_Store
 code/wifi_config.h
+src/wifi_config.h
 .obsidian
