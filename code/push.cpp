@@ -4,7 +4,7 @@
 #include "web_handlers.h"
 #include <HTTPClient.h>
 #include <mbedtls/md.h>
-#include <base64.h>
+#include <mbedtls/base64.h>
 #include <sys/time.h>
 
 // 发送邮件通知函数
@@ -73,7 +73,38 @@ int64_t getUtcMillis() {
   // 如果获取失败，使用time()函数
   return (int64_t)time(nullptr) * 1000LL;
 }
-
+// 飞书加签：sign = base64(HMAC-SHA256(secret, timestamp + "\n" + secret))，注意不做 urlEncode
+String feishuSign(const String& secret, int64_t timestamp) {
+  String stringToSign = String(timestamp) + "\n" + secret;
+  unsigned char hmac[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char*)secret.c_str(), secret.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char*)stringToSign.c_str(), stringToSign.length());
+  mbedtls_md_hmac_finish(&ctx, hmac);
+  mbedtls_md_free(&ctx);
+  unsigned char b64buf[64];
+  size_t b64len = 0;
+  mbedtls_base64_encode(b64buf, sizeof(b64buf), &b64len, hmac, 32);
+  return String((char*)b64buf);
+}
+// 钉钉加签：sign = urlEncode(base64(HMAC-SHA256(secret, timestamp + "\n" + secret)))
+String dingtalkSign(const String& secret, int64_t timestamp) {
+  String stringToSign = String(timestamp) + "\n" + secret;
+  unsigned char hmac[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char*)secret.c_str(), secret.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char*)stringToSign.c_str(), stringToSign.length());
+  mbedtls_md_hmac_finish(&ctx, hmac);
+  mbedtls_md_free(&ctx);
+  unsigned char b64buf[64];
+  size_t b64len = 0;
+  mbedtls_base64_encode(b64buf, sizeof(b64buf), &b64len, hmac, 32);
+  return urlEncode(String((char*)b64buf));
+}
 // JSON转义函数
 String jsonEscape(const String& str) {
   String result = "";
@@ -154,17 +185,61 @@ void sendToChannel(const PushChannel& channel, const char* sender, const char* m
     }
 
     case PUSH_TYPE_DINGTALK: {
-      // 钉钉机器人
+      //  钉钉机器人：URL 是 webhook，参数1 是加签 Secret（可选）
+      //  注意：如果钉钉机器人安全设置选的是“加签”，参数1 就得填 Secret；选的是“关键词”或“IP白名单”，参数1 留空就行。
+      String dingUrl = channel.url;
+      if (channel.key1.length() > 0) {
+        int64_t ts = getUtcMillis();
+        String sign = dingtalkSign(channel.key1, ts);
+        dingUrl += (dingUrl.indexOf('?') == -1 ? "?" : "&");
+        dingUrl += "timestamp=" + String(ts) + "&sign=" + sign;
+      }
+      http.begin(dingUrl);
+      http.addHeader("Content-Type", "application/json");
+      String jsonData = "{";
+      jsonData += "\"msgtype\":\"text\",";
+      jsonData += "\"text\":{\"content\":\"短信来自: " + senderEscaped + "\\n" + messageEscaped + "\"},";
+      jsonData += "\"at\":{\"isAtAll\":false}";
+      jsonData += "}";
+      logCaptureLn(String("DingTalk: " + jsonData));
+      httpCode = http.POST(jsonData);
       break;
     }
 
     case PUSH_TYPE_PUSHPLUS: {
-      // PushPlus
+      // PushPlus：参数1 是 token，URL 留空用默认地址，参数2 是发送渠道（wechat 等，可空）
+      // 这里参数1 必须填 token，不然 isPushChannelValid() 会直接判定这个通道无效，根本不会调用
+      String pushUrl = channel.url.length() > 0 ? channel.url : "https://www.pushplus.plus/send";
+      http.begin(pushUrl);
+      http.addHeader("Content-Type", "application/json");
+      String jsonData = "{";
+      jsonData += "\"token\":\"" + jsonEscape(channel.key1) + "\",";
+      jsonData += "\"title\":\"短信来自: " + senderEscaped + "\",";
+      jsonData += "\"content\":\"" + messageEscaped + "\",";
+      jsonData += "\"template\":\"txt\"";
+      if (channel.key2.length() > 0) {
+        jsonData += ",\"channel\":\"" + jsonEscape(channel.key2) + "\"";
+      }
+      jsonData += "}";
+      logCaptureLn(String("PushPlus: " + jsonData));
+      httpCode = http.POST(jsonData);
       break;
     }
 
     case PUSH_TYPE_SERVERCHAN: {
-      // Server酱
+      // Server酱：参数1 是 SendKey，如 SCTxxxx，URL 留空
+      String scUrl;
+      if (channel.key1.startsWith("http")) {
+        scUrl = channel.key1;
+      } else {
+        scUrl = "https://sctapi.ftqq.com/" + channel.key1 + ".send";
+      }
+      http.begin(scUrl);
+      http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+      String postData = "title=" + urlEncode("短信来自: " + String(sender));
+      postData += "&desp=" + urlEncode(String(message));
+      logCaptureLn(String("ServerChan: " + scUrl));
+      httpCode = http.POST(postData);
       break;
     }
 
@@ -186,28 +261,44 @@ void sendToChannel(const PushChannel& channel, const char* sender, const char* m
     }
 
     case PUSH_TYPE_FEISHU: {
-      // 飞书机器人
+  // 飞书机器人：URL 是 webhook，参数1 是签名密钥（可选）
+      http.begin(channel.url);
+      http.addHeader("Content-Type", "application/json");
+      String jsonData = "{";
+      jsonData += "\"msg_type\":\"text\",";
+      if (channel.key1.length() > 0) {
+        int64_t ts = time(nullptr);
+        jsonData += "\"timestamp\":\"" + String(ts) + "\",";
+        jsonData += "\"sign\":\"" + feishuSign(channel.key1, ts) + "\",";
+      }
+      jsonData += "\"content\":{\"text\":\"短信来自: " + senderEscaped + "\\n" + messageEscaped + "\"}";
+      jsonData += "}";
+      logCaptureLn(String("Feishu: " + jsonData));
+      httpCode = http.POST(jsonData);
       break;
     }
 
    case PUSH_TYPE_GOTIFY: {
       // Gotify 推送
-      String gotifyUrl = channel.url;
+      // 先去掉 URL 里 ? 后面的参数，防止 priority= 写进 URL 后拼坏地址
+      String baseUrl = channel.url;
+      int qIdx = baseUrl.indexOf('?');
+      if (qIdx != -1) baseUrl = baseUrl.substring(0, qIdx);
+      String gotifyUrl = baseUrl;
       // 确保URL以/结尾
       if (!gotifyUrl.endsWith("/")) gotifyUrl += "/";
       gotifyUrl += "message?token=" + channel.key1;
 
-      // --- 核心新增：智能解析用户自定义的优先级 ---
+      // 优先级：优先读网页上“参数2”那个框，其次才读 URL 里的 priority=
       int priority = 5; // 默认值设为 5
-      
-      // 检查用户输入的原始 URL 中是否包含类似 &priority=8 或 ?priority=8 的设定
-      int pIdx = channel.url.indexOf("priority=");
-      if (pIdx != -1) {
-        // 截取数字并转换为整数
-        String pStr = channel.url.substring(pIdx + 9);
-        int val = pStr.toInt();
-        if (val >= 1 && val <= 10) { // 限制在 Gotify 合理的 1-10 范围内
-          priority = val;
+      if (channel.key2.length() > 0) {
+        int val = channel.key2.toInt();
+        if (val >= 0 && val <= 10) priority = val;
+      } else {
+        int pIdx = channel.url.indexOf("priority=");
+        if (pIdx != -1) {
+          int val = channel.url.substring(pIdx + 9).toInt();
+          if (val >= 0 && val <= 10) priority = val;
         }
       }
       // ----------------------------------------
@@ -216,7 +307,8 @@ void sendToChannel(const PushChannel& channel, const char* sender, const char* m
       http.addHeader("Content-Type", "application/json");
       String jsonData = "{";
       jsonData += "\"title\":\"短信来自: " + senderEscaped + "\",";
-      jsonData += "\"message\":\"" + messageEscaped + "\\n\\n时间: " + timestampEscaped + "\",";
+      jsonData += "\"message\":\"" + messageEscaped + "\",";
+      //jsonData += "\"message\":\"" + messageEscaped + "\\n\\n时间: " + timestampEscaped + "\",";
       jsonData += "\"priority\":" + String(priority); // 动态填入优先级
       jsonData += "}";
 

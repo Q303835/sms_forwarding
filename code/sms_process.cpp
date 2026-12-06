@@ -387,17 +387,21 @@ void processSmsContent(const char* sender, const char* text, const char* timesta
   } else {
     formattedTime = rawTime;
   }
+  String deviceLabel = config.deviceName;
+  deviceLabel.trim();
   String combinedText = codeTip + String(text);
   combinedText += "\n\n---\n";
   combinedText += "【接收手机】: " + cleanPhone + "\n";
   combinedText += "【接收时间】: " + formattedTime;
+  if (deviceLabel.length() > 0) combinedText += "\n【接收设备】: " + deviceLabel;
   sendSMSToServer(sender, combinedText.c_str(), timestamp);
   String subject = codeTip + String(text) + " [" + cleanPhone + "]";
   String body = "来自：" + String(sender) + "\n";
   body += "内容：" + String(text) + "\n\n";
   body += "---\n";
   body += "本机号码：" + cleanPhone + "\n";
-  body += "接收时间：" + formattedTime;
+  body += "接收时间：" + formattedTime + "\n";
+  if (deviceLabel.length() > 0) body += "设备名称：" + deviceLabel + "\n";
   sendEmailNotification(subject.c_str(), body.c_str());
 }
 

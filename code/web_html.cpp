@@ -250,7 +250,7 @@ const char* htmlPage = R"rawliteral(
       <!-- 💡 【核心新增】将备用号码设置做成一个独立卡片放在最底下 -->
       <!-- ========================================== -->
       <div class="card">
-        <div class="card-header">📱 备用号码设置</div>
+        <div class="card-header">📱 备用号码 &amp; 设备名称</div>
         <div class="card-body">
           <form action="/save" method="POST">
             <div class="form-group" style="margin-bottom: 0;">
@@ -258,7 +258,10 @@ const char* htmlPage = R"rawliteral(
               <div style="display: flex; gap: 10px; margin-top: 10px;">
                 <input class="form-input" type="text" name="manualPhone" value="%MANUAL_PHONE%" placeholder="例如: +8613800000000" style="flex: 1; min-width: 200px;">
                 <button type="submit" class="btn btn-primary" style="white-space: nowrap; padding: 0 20px; font-weight: bold;">💾 保存设置</button>
+                
               </div>
+              <label class="form-label" style="font-weight: bold; color: #333; margin-top: 14px;">设备名称</label>
+              <input class="form-input" type="text" name="deviceName" value="%DEVICE_NAME%" maxlength="32" placeholder="例如: 6号机器XXX" style="margin-top: 6px;">
               <div class="form-hint" style="margin-top: 12px; font-size: 13px; color: #666; line-height: 1.5;">
                 仅用于纯流量卡或无号码烧录的物联网卡。若填写此项，系统在读不出底层卡号时，将以该号码作为短信推送的发件人标识。
               </div>

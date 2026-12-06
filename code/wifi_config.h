@@ -1,3 +1,3 @@
 //WIFI - 仍使用宏定义，因为需要先联网才能配置其他参数
 #define WIFI_SSID "TP-LINK_LUO"
-#define WIFI_PASS "12121234"
+#define WIFI_PASS "LBC123456"

@@ -233,7 +233,8 @@ void handleRoot() {
   htmlPart1.replace("%UPTIME%", String(uptimeBuf));
   // 读取温度并替换占位符
   float current_temp = temperatureRead();
-  htmlPart1.replace("%MANUAL_PHONE%", config.manualPhone); // 【核心新增】将内存中的备用号码填入输入框
+  htmlPart1.replace("%MANUAL_PHONE%", config.manualPhone); // 【新增】将内存中的备用号码填入输入框
+  htmlPart1.replace("%DEVICE_NAME%", htmlEscape(config.deviceName)); // 【新增】将内存中的设备名称填入输入框
   htmlPart1.replace("%ESP_TEMP%", String(current_temp, 1) + " &deg;C");
   htmlPart1.replace("%WEB_USER%", config.webUser);
   htmlPart1.replace("%WEB_PASS%", config.webPass);
@@ -1066,6 +1067,12 @@ void handleSave() {
   if (server.hasArg("numberBlackList")) { config.numberBlackList = server.arg("numberBlackList"); }
 // 【新增】接收网页传来的备用号码
   if (server.hasArg("manualPhone")) { config.manualPhone = server.arg("manualPhone"); }
+// 【新增】接收网页传来的设备名称  
+  if (server.hasArg("deviceName")) {
+config.deviceName = server.arg("deviceName");
+config.deviceName.trim();
+if (config.deviceName.length() > 32) config.deviceName = config.deviceName.substring(0, 32);
+}
   // 4. 推送通道配置循环更新
   for (int i = 0; i < MAX_PUSH_CHANNELS; i++) {
     String idx = String(i);

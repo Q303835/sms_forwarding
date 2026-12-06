@@ -24,6 +24,7 @@ void saveConfig() {
   preferences.putUShort("as_days", config.autoSms.intervalDays);
 
   preferences.putString("manualPhone", config.manualPhone);
+  preferences.putString("deviceName", config.deviceName);
 
   // 因为你在结构体里定义的是 char 数组，保存时要转成 String
   preferences.putString("as_tgt", String(config.autoSms.targetNumber));
@@ -62,6 +63,7 @@ void loadConfig() {
   config.esimProxyUrl = preferences.getString("esimProxyUrl", "");
   config.esimLpacTarget = preferences.getString("esimLpacTarget", "");
   config.manualPhone = preferences.getString("manualPhone", "");
+  config.deviceName = preferences.getString("deviceName", "");
   // 加载推送通道配置
   // 读取自动保号配置，逗号后面的是默认值（如果找不到数据就用默认值）
     config.autoSms.enabled = preferences.getBool("as_en", false);

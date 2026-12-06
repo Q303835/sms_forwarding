@@ -11,7 +11,6 @@
 #include "web_handlers.h"
 #include "esim.h"
 
-// 重新获取本机号码的全局函数
 // 重新获取本机号码的全局函数 (带人工设置兜底逻辑)
 void refreshLocalPhoneNumber() {
   logCaptureLn(String("正在从SIM卡读取本机号码..."));
